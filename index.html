@@ -393,7 +393,8 @@ body.printing .viewport{flex:none;width:1060px;height:720px;margin:0;border:0}
         <button type="button" class="mi" data-act="cmd" role="menuitem"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7l5 5-5 5M12 19h7"/></svg>Hledat příkazy a mapy<kbd>Ctrl+K</kbd></button>
         <button type="button" class="mi" data-act="next" role="menuitem"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l2 2 3-3M4 13l2 2 3-3M12 7h8M12 14h8"/></svg>Co dál – nehotové úkoly</button>
         <hr>
-        <button type="button" class="mi" data-act="tidy" role="menuitem"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 7l3 3M17 7l-3 3M7 17l3-3M17 17l-3-3"/></svg>Uklidit mapu</button>
+        <button type="button" class="mi" data-act="tidy" role="menuitem"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 7l3 3M17 7l-3 3M7 17l3-3M17 17l-3-3"/></svg>Uklidit mapu<small style="margin-left:auto;color:var(--muted);font-size:12px">zachová tvar</small></button>
+        <button type="button" class="mi" data-act="relayout" role="menuitem"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9" stroke-dasharray="3 3"/></svg>Rozložit nově do kruhu</button>
         <div class="mlbl">Styl čar</div>
         <div class="seg" id="segLine"><button type="button" data-line="curve">Zakřivené</button><button type="button" data-line="straight">Rovné</button><button type="button" data-line="elbow">Lomené</button></div>
         <div class="seg" id="segWidth"><button type="button" data-w="thin">Tenké</button><button type="button" data-w="normal">Střední</button><button type="button" data-w="bold">Silné</button></div>
@@ -478,7 +479,7 @@ body.printing .viewport{flex:none;width:1060px;height:720px;margin:0;border:0}
         <span class="pct" id="zoomPct">100 %</span>
         <button type="button" id="zoomIn" aria-label="Přiblížit">+</button>
         <button type="button" id="zoomFit" aria-label="Zobrazit celou mapu" title="Zobrazit celou mapu"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg></button>
-        <button type="button" id="btnTidy" aria-label="Uklidit mapu" title="Uklidit mapu – bubliny se rozestaví, aby se nepřekrývaly"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 7l3 3M17 7l-3 3M7 17l3-3M17 17l-3-3"/></svg></button>
+        <button type="button" id="btnTidy" aria-label="Uklidit mapu" title="Uklidit mapu – srovná vzdálenosti a rozestupy, bubliny zůstanou na svých stranách"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 7l3 3M17 7l-3 3M7 17l3-3M17 17l-3-3"/></svg></button>
         <span class="sep"></span>
         <button type="button" id="btnMini" aria-label="Minimapa" title="Minimapa" aria-pressed="true"><svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg></button>
         <button type="button" id="btnHelp" aria-label="Nápověda k ovládání" title="Nápověda" aria-pressed="false" style="font-size:15px;font-weight:700">?</button>
@@ -1087,10 +1088,87 @@ function animateTo(pos, ms) {
     if (k < 1) anim = requestAnimationFrame(step); else { anim = null; save(); }
   })(t0);
 }
+/* Uklidit = jen rozestoupit překrývající se bubliny. Každá bublina zůstane na své straně
+   a ve stejném směru od rodiče, mapa si zachová tvar, jaký jste jí dal. */
+function tidyGentle(map) {
+  const g = build(map.nodes), ids = map.nodes.map(n => n.id).filter(id => !g.hidden.has(id));
+  const P = {}, R = {};
+  ids.forEach(id => { const n = g.by[id]; R[id] = nodeSize(n, g.dep[id]) / 2; });
+  const vk = id => g.by[id].collapsed ? [] : (g.kids[id] || []).filter(k => !g.hidden.has(k.id));
+  const norm = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a <= -Math.PI) a += 2 * Math.PI; return a; };
+  // 1) pravidelné rozmístění: každá bublina si drží svůj směr od rodiče, vzdálenosti jsou jednotné
+  function place(id, base) {
+    const p = P[id], ks = vk(id); if (!ks.length) return;
+    const n0 = g.by[id], isTop = n0.parent == null || !g.by[n0.parent];
+    const rc = Math.max(...ks.map(k => R[k.id]));
+    let dist = R[id] + rc + (isTop ? 78 : 58);
+    // úhly dětí, jak je uživatel položil (vůči směru rodiče, aby se neotáčely přes 180°)
+    let items = ks.map(k => ({ k, a: norm(Math.atan2(g.by[k.id].y - g.by[id].y, g.by[k.id].x - g.by[id].x) - (isTop ? 0 : base)) }));
+    if (!isTop) items.forEach(it => { if (Math.abs(it.a) > Math.PI * 0.62) it.a = Math.sign(it.a || 1) * Math.PI * 0.62; });
+    items.sort((x, y) => x.a - y.a);
+    const span = isTop ? Math.PI * 2 : Math.PI * 1.25;
+    let step = 2 * Math.asin(Math.min(1, (2 * rc + 26) / (2 * dist)));
+    while (step * (items.length - (isTop ? 0 : 1)) > span && dist < 2000) { dist += 20; step = 2 * Math.asin(Math.min(1, (2 * rc + 26) / (2 * dist))); }
+    for (let it = 0; it < 80; it++) {
+      let ch = false;
+      for (let i = 0; i < items.length; i++) {
+        const j = i + 1; if (j >= items.length && !isTop) break;
+        const A = items[i], B = items[j % items.length];
+        if (A === B) break;
+        let gap = (j < items.length ? B.a : B.a + 2 * Math.PI) - A.a;
+        if (gap < step - 1e-6) { const d = (step - gap) / 2; A.a -= d; B.a += d; ch = true; }
+      }
+      if (!isTop) items.forEach(x => { x.a = Math.max(-span / 2, Math.min(span / 2, x.a)); });
+      if (!ch) break;
+    }
+    items.forEach(it => {
+      const a = it.a + (isTop ? 0 : base);
+      P[it.k.id] = { x: p.x + dist * Math.cos(a), y: p.y + dist * Math.sin(a) };
+      place(it.k.id, a);
+    });
+  }
+  g.tops.forEach(top => { if (g.hidden.has(top.id)) return; P[top.id] = { x: top.x, y: top.y }; place(top.id, 0); });
+  ids.forEach(id => { if (!P[id]) P[id] = { x: g.by[id].x, y: g.by[id].y }; });
+  // 2) zbytková překrytí mezi větvemi rozestoupit, celé podstromy se posouvají spolu
+  const sub = {}; ids.forEach(id => { sub[id] = subtree(g, id).filter(x => P[x]); });
+  const shift = (id, dx, dy) => sub[id].forEach(x => { P[x].x += dx; P[x].y += dy; });
+  for (let it = 0; it < 200; it++) {
+    let moved = 0;
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+      const A = ids[i], B = ids[j], a = P[A], b = P[B], need = R[A] + R[B] + 22;
+      let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d >= need) continue;
+      if (d < 0.01) { dx = 1; dy = 0.2; d = Math.hypot(dx, dy); }
+      const push = (need - d) / 2 + 0.5, ux = dx / d, uy = dy / d;
+      const ra = g.by[A].root || sub[A].indexOf(B) >= 0, rb = g.by[B].root || sub[B].indexOf(A) >= 0;
+      if (ra && rb) continue;
+      if (ra) shift(B, ux * push * 2, uy * push * 2);
+      else if (rb) shift(A, -ux * push * 2, -uy * push * 2);
+      else { shift(A, -ux * push, -uy * push); shift(B, ux * push, uy * push); }
+      moved++;
+    }
+    if (!moved) break;
+  }
+  const pos = {};
+  ids.forEach(id => { pos[id] = { x: snapGrid(P[id].x), y: snapGrid(P[id].y) }; });
+  map.nodes.forEach(n => {
+    if (!n.collapsed || !pos[n.id]) return;
+    const dx = pos[n.id].x - n.x, dy = pos[n.id].y - n.y;
+    subtree(g, n.id).slice(1).forEach(id => { const o = g.by[id]; pos[id] = { x: o.x + dx, y: o.y + dy }; });
+  });
+  return pos;
+}
 function tidy() {
+  const map = curMap(), pos = tidyGentle(map);
+  if (!map.nodes.some(n => pos[n.id] && Math.hypot(pos[n.id].x - n.x, pos[n.id].y - n.y) > GRID * 1.5)) { toast('Mapa už je uklizená'); return; }
+  pushUndo();
+  animateTo(pos, S.ui.anim ? 420 : 1);
+  toast('Mapa uklizena', 'Vrátit', undo);
+}
+function relayout() {
   pushUndo();
   animateTo(tidyTargets(curMap()), S.ui.anim ? 520 : 1);
-  toast('Mapa uklizena', 'Vrátit', undo);
+  toast('Mapa rozložena nově do kruhu', 'Vrátit', undo);
 }
 
 /* ================= Pohled ================= */
@@ -2187,6 +2265,7 @@ $('menu').addEventListener('click', e => {
   S.menu = false; renderChrome();
   const a = act.dataset.act;
   if (a === 'tidy') tidy();
+  else if (a === 'relayout') relayout();
   else if (a === 'cmd') openCmd();
   else if (a === 'next') openNext();
   else if (a === 'settings') openSettings();
@@ -2513,7 +2592,8 @@ function openCtxEmpty(x, y, wx, wy) {
     { t: 'Nová bublina sem', fn: () => createLooseAt(wx, wy) },
     hasClip() ? { t: 'Vložit sem', k: 'Ctrl+V', fn: () => { S.sel = null; S.multi = new Set(); pasteClipAt(getClip(), wx, wy); } } : null,
     { sep: 1 },
-    { t: 'Uklidit mapu', fn: tidy },
+    { t: 'Uklidit mapu (zachová tvar)', fn: tidy },
+    { t: 'Rozložit mapu nově do kruhu', fn: relayout },
     { t: 'Zobrazit celou mapu', fn: fitAll },
     { t: 'Vybrat vše', k: 'Ctrl+A', fn: selectAll },
     { sep: 1 },
@@ -2559,7 +2639,8 @@ function gotoNode(mapId, id) {
 function cmdCommands() {
   return [
     { t: 'Nová mapa', fn: newMap },
-    { t: 'Uklidit mapu', fn: tidy },
+    { t: 'Uklidit mapu (zachová tvar)', fn: tidy },
+    { t: 'Rozložit mapu nově do kruhu', fn: relayout },
     { t: 'Co dál – nehotové úkoly', fn: openNext },
     { t: 'Hledat v mapě', k: 'Ctrl+F', fn: openSearch },
     { t: 'Zobrazit celou mapu', fn: fitAll },
