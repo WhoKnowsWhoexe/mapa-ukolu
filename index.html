@@ -790,7 +790,7 @@ function setStatus(s) {
 }
 
 /* ================= Cloud: přihlášení a synchronizace ================= */
-const CLOUD = { app: null, auth: null, db: null, uid: null, ready: false, unsub: null, last: {}, pending: {} };
+const CLOUD = { app: null, auth: null, db: null, uid: null, ready: false, unsub: null, last: {}, pending: {}, sent: {} };
 const VIEWKEY = 'mapa-ukolu-views';
 let VIEWS = {}; try { VIEWS = JSON.parse(localStorage.getItem(VIEWKEY) || '{}'); } catch (e) { VIEWS = {}; }
 let viewsTimer = null;
@@ -803,7 +803,12 @@ function authScreen(state, msg) {
   $('authMsg').textContent = msg || '';
   if (state !== 'login') $('authErr').textContent = '';
 }
-function mapKey(m, trashed) { return JSON.stringify({ nodes: m.nodes, links: m.links || [], style: m.style }) + '|' + (trashed ? 1 : 0); }
+function mapKey(m, trashed) {
+  const s = m.style || {};
+  return JSON.stringify({ nodes: (m.nodes || []).map(cleanNode), links: (m.links || []).map(l => ({ id: String(l.id), a: String(l.a), b: String(l.b), label: String(l.label || '') })), style: { line: s.line || 'curve', width: s.width || 'normal' } }) + '|' + (trashed ? 1 : 0);
+}
+function remember(id, key) { const a = CLOUD.sent[id] || (CLOUD.sent[id] = []); a.push(key); if (a.length > 30) a.shift(); }
+const isOwnEcho = (id, key) => (CLOUD.sent[id] || []).indexOf(key) >= 0;
 function cloudInit() {
   const cfg = window.FIREBASE_CONFIG;
   if (!cfg || !cfg.apiKey) { authScreen('none', 'Aplikace zatím není připojená k databázi. Chybí konfigurace Firebase.'); return; }
@@ -816,7 +821,7 @@ function cloudInit() {
   authScreen('loading', 'Načítám…');
   onAuthStateChanged(CLOUD.auth, user => {
     if (CLOUD.unsub) { CLOUD.unsub(); CLOUD.unsub = null; }
-    CLOUD.ready = false; CLOUD.last = {}; CLOUD.pending = {};
+    CLOUD.ready = false; CLOUD.last = {}; CLOUD.pending = {}; CLOUD.sent = {};
     if (!user) {
       CLOUD.uid = null;
       S.maps = [placeholderMap()]; S.trash = []; S.cur = S.maps[0].id; undoStack = []; redoStack = [];
@@ -861,7 +866,7 @@ function cloudInit() {
         }
         const r = parseRemote(ch.doc); if (!r) return;
         const key = mapKey(r.map, r.trashed);
-        if (CLOUD.last[r.map.id] === key) return;
+        if (CLOUD.last[r.map.id] === key || isOwnEcho(r.map.id, key)) return;
         if ((drag || inl) && r.map.id === S.cur) { CLOUD.pending[r.map.id] = r; return; }
         applyRemote(r); changed = true;
       });
@@ -896,7 +901,12 @@ function afterRemote() {
 }
 function flushRemote() {
   const ids = Object.keys(CLOUD.pending); if (!ids.length || drag || inl) return;
-  ids.forEach(id => { const r = CLOUD.pending[id]; delete CLOUD.pending[id]; if (CLOUD.last[id] !== mapKey(r.map, r.trashed)) applyRemote(r); });
+  ids.forEach(id => {
+    const r = CLOUD.pending[id]; delete CLOUD.pending[id];
+    const k = mapKey(r.map, r.trashed), local = S.maps.find(m => m.id === id);
+    if (CLOUD.last[id] === k || isOwnEcho(id, k) || (local && mapKey(local, false) === k)) return;
+    applyRemote(r);
+  });
   afterRemote();
 }
 async function cloudSync() {
@@ -910,7 +920,7 @@ async function cloudSync() {
     const data = JSON.stringify({ nodes: m.nodes, links: m.links || [], style: m.style });
     if (data.length > 900000) big = build(m.nodes).root.text || 'mapa';
     batch.set(doc(CLOUD.db, 'users', CLOUD.uid, 'maps', m.id), { data, title: build(m.nodes).root.text || '', trashed: !!trashed, trashedAt: at || null, order, updatedAt: serverTimestamp() });
-    CLOUD.last[m.id] = key; n++;
+    CLOUD.last[m.id] = key; remember(m.id, key); n++;
   };
   const cutoff = Date.now() - 30 * 864e5;
   S.trash = S.trash.filter(x => x.at > cutoff);
@@ -1433,7 +1443,7 @@ function renderPanel() {
   $('aDeleteOne').hidden = !hasKids;
   $('aDeleteOne').textContent = n.root ? 'Smazat jen středovou bublinu' : 'Smazat jen tuto bublinu (podúkoly zůstanou)';
   $('aDelete').textContent = n.root ? (hasKids ? 'Smazat středovou bublinu i s podúkoly' : 'Smazat středovou bublinu') : (hasKids ? 'Smazat bublinu i s podúkoly' : 'Smazat bublinu');
-  if (S.focusName && S.editOpen) { S.focusName = false; setTimeout(() => { const f = $('fText'); f.focus(); f.select(); }, 60); }
+  if (S.focusName && S.editOpen && !inl) { S.focusName = false; setTimeout(() => { const f = $('fText'); f.focus(); f.select(); }, 60); }
 }
 function renderDrawers() {
   const l = $('drawerMaps'), r = $('drawerEdit'), nx = $('drawerNext');
@@ -2374,7 +2384,13 @@ function startInline(id, isNew) {
   world.appendChild(ta); el.classList.add('editing');
   inl = { id, ta, orig: n.text, isNew: !!isNew };
   const fit = () => { ta.style.paddingTop = '0px'; ta.style.paddingTop = Math.max(0, (box - ta.scrollHeight) / 2) + 'px'; };
-  ta.addEventListener('input', fit);
+  ta.addEventListener('input', () => {
+    fit();
+    const nn = nodeById(id); if (!nn) return;
+    if (!isNew) pushUndo('text:' + id);
+    nn.text = ta.value.replace(/\s+/g, ' ').trim().slice(0, 500);
+    if (S.editOpen) setVal($('fText'), nn.text);
+  });
   ta.addEventListener('keydown', e => {
     e.stopPropagation();
     if (e.key === 'Enter') { e.preventDefault(); endInline(true); focusBubble(id); }
@@ -2393,13 +2409,15 @@ function endInline(commit) {
   const el = els.get(id); if (el) el.classList.remove('editing');
   const n = nodeById(id);
   if (!n) return false;
+  if (!commit) n.text = orig;
   if (isNew && (!commit || !v)) {        // nová prázdná bublina se zruší
     const set = new Set(subtree(G, id)); dropNodes(set);
     undoStack.pop(); redoStack = [];
     S.sel = n.parent && nodeById(n.parent) ? n.parent : curNodes().find(x => x.root).id;
     renderAll(); save(); return false;
   }
-  if (commit && v && v !== orig) { if (!isNew) pushUndo(); n.text = v; renderAll(); save(); }
+  if (commit && !v) n.text = orig;
+  if (commit && v && v !== orig) { n.text = v; renderAll(); save(); }
   else renderWorld();
   setTimeout(flushRemote, 0);
   return true;
