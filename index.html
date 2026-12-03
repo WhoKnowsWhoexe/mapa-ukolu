@@ -106,7 +106,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .bubble .t{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;max-width:100%}
 .bubble .t.empty{font-style:italic;opacity:.6}
 .bubble .ic{line-height:1}
-.bubble .img{border-radius:50%;background-size:cover;background-position:center;border:2px solid rgba(255,255,255,.8);flex:none}
+.bubble .img{border-radius:50%;object-fit:cover;border:2px solid rgba(255,255,255,.8);flex:none;background:rgba(255,255,255,.5);pointer-events:none;-webkit-user-drag:none}
 .bubble .meta{display:flex;align-items:center;gap:5px}
 .bubble .badge{font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:rgba(28,28,30,.08);color:inherit}
 .bubble .ind{display:inline-flex;gap:3px;opacity:.55}
@@ -521,6 +521,7 @@ body.printing .viewport{flex:none;width:1060px;height:720px;margin:0;border:0}
           <div class="secbody"><div class="chips" id="urlList"></div>
             <input type="url" class="inp" id="urlNew" placeholder="Vložit odkaz a Enter" aria-label="Nový odkaz">
             <div id="imgBox"></div>
+            <input type="url" class="inp" id="imgUrlNew" placeholder="Vložit adresu obrázku z internetu a Enter" aria-label="Adresa obrázku z internetu">
             <button type="button" class="ghostbtn" id="imgAdd">Přidat obrázek</button>
             <input type="file" id="imgFile" accept="image/*" hidden></div>
         </details>
@@ -666,6 +667,7 @@ const sizeOf = d => SIZE[Math.min(d, 2)];
 const nodeSize = (n, d) => (n && n.size) ? n.size : sizeOf(d);
 const uid = p => (p || 'n') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const imgSrc = n => n.img || n.imgUrl || '';
 const isHex = c => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c);
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 function lum(hex) { const v = parseInt(hex.slice(1), 16), f = x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }; return 0.2126 * f(v >> 16 & 255) + 0.7152 * f(v >> 8 & 255) + 0.0722 * f(v & 255); }
@@ -730,6 +732,7 @@ function cleanNode(n) {
   if (Array.isArray(n.checklist)) { const c = n.checklist.filter(i => i && i.text != null).slice(0, 100).map(i => ({ id: s(i.id || uid('c')), text: s(i.text).slice(0, 300), done: !!i.done })); if (c.length) out.checklist = c; }
   if (Array.isArray(n.urls)) { const u = n.urls.map(x => s(x)).filter(x => /^https?:\/\//i.test(x)).slice(0, 20); if (u.length) out.urls = u; }
   if (typeof n.img === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/.test(n.img)) out.img = n.img;
+  else if (typeof n.imgUrl === 'string' && /^https?:\/\/\S+$/i.test(n.imgUrl) && n.imgUrl.length <= 2000) out.imgUrl = n.imgUrl;
   return out;
 }
 function sanitize(maps) {
@@ -1207,7 +1210,7 @@ function bubbleCss(n, g, flags) {
   const drag = S.dragId === n.id || (S.dragId && S.multi.has(n.id) && S.multi.has(S.dragId)), target = S.dropTarget === n.id, loose = isLooseTop(n, g);
   const ring = shade(c, 0.45), on = flags.on;
   const shadow = drag ? '0 14px 30px rgba(58,58,74,0.22)' : '0 2px 8px rgba(58,58,74,0.10)';
-  const extraLines = (n.icon ? 1 : 0) + (n.img ? 1 : 0) + (flags.meta ? 1 : 0);
+  const extraLines = (n.icon ? 1 : 0) + (imgSrc(n) ? 1 : 0) + (flags.meta ? 1 : 0);
   const ml = (d === 1 ? 3 : 4) - Math.min(2, extraLines);
   let s = 'left:' + (n.x - size / 2) + 'px;top:' + (n.y - size / 2) + 'px;width:' + size + 'px;height:' + size + 'px;' +
     'z-index:' + (drag ? 50 : target ? 30 : on ? 20 : 10) + ';' + (drag ? 'cursor:grabbing;transform:scale(1.05);' : target ? 'transform:scale(1.12);' : '');
@@ -1229,7 +1232,7 @@ function ensureEl(id) {
     el.type = 'button'; el.className = 'bubble'; el.dataset.id = id;
     el._new = true;
     el.addEventListener('animationend', () => el.classList.remove('pop'));
-    el.innerHTML = '<span class="prio"></span><span class="ic"></span><span class="img"></span><svg class="chk" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg><span class="t"></span><span class="meta"><span class="badge"></span><span class="ind"></span></span>';
+    el.innerHTML = '<span class="prio"></span><span class="ic"></span><img class="img" alt="" referrerpolicy="no-referrer" decoding="async" draggable="false"><svg class="chk" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg><span class="t"></span><span class="meta"><span class="badge"></span><span class="ind"></span></span>';
     el.addEventListener('click', e => { if (e.detail === 0) selectNode(id, true); });
     world.appendChild(el); els.set(id, el);
   }
@@ -1279,7 +1282,7 @@ function renderWorld() {
     const d = g.dep[n.id], done = g.isDone(n.id), kids = g.kids[n.id] || [], hasKids = kids.length > 0;
     const cl = n.checklist || [], clDone = cl.filter(i => i.done).length;
     const badgeTxt = hasKids && d > 0 ? g.cnt[n.id].done + '/' + g.cnt[n.id].total : (!hasKids && cl.length ? '✓ ' + clDone + '/' + cl.length : '');
-    const ind = (n.icon && n.img ? '<span style="font-size:12px;opacity:1">' + esc(n.icon) + '</span>' : '') + (n.note ? ICO.note : '') + ((n.urls || []).length ? ICO.link : '') + ((n.tags || []).length ? ICO.tag : '');
+    const ind = (n.icon && imgSrc(n) ? '<span style="font-size:12px;opacity:1">' + esc(n.icon) + '</span>' : '') + (n.note ? ICO.note : '') + ((n.urls || []).length ? ICO.link : '') + ((n.tags || []).length ? ICO.tag : '');
     const on = sel.has(n.id);
     el.style.cssText = bubbleCss(n, g, { on, meta: !!(badgeTxt || ind) });
     el.classList.toggle('dim', dimmed(n.id));
@@ -1289,15 +1292,16 @@ function renderWorld() {
     const [prio, ic, img, chk, tt, meta] = el.children;
     prio.style.display = n.prio ? '' : 'none';
     if (n.prio) prio.style.background = PRIO[n.prio].c;
-    const both = !!(n.icon && n.img);
+    const both = !!(n.icon && imgSrc(n));
     ic.style.display = n.icon && !both ? '' : 'none';
     if (n.icon && !both) { ic.textContent = n.icon; ic.style.fontSize = Math.round(nodeSize(n, d) * 0.19) + 'px'; }
-    if (n.img) { const s = Math.round(nodeSize(n, d) * (badgeTxt || ind || both ? 0.28 : 0.34)); img.style.cssText = 'display:block;width:' + s + 'px;height:' + s + 'px;background-image:url("' + n.img + '")'; } else img.style.display = 'none';
+    const src = imgSrc(n);
+    if (src) { const s = Math.round(nodeSize(n, d) * (badgeTxt || ind || both ? 0.28 : 0.34)); img.style.cssText = 'display:block;width:' + s + 'px;height:' + s + 'px'; if (img.getAttribute('src') !== src) img.setAttribute('src', src); } else { img.style.display = 'none'; img.removeAttribute('src'); }
     chk.style.display = done && d > 0 ? '' : 'none';
     tt.textContent = n.text || 'Bez názvu';
     tt.className = 't' + (n.text ? '' : ' empty');
     tt.style.textDecoration = done && d > 0 ? 'line-through' : '';
-    tt.style.webkitLineClamp = String(Math.max(2, (d === 1 ? 3 : 4) - (n.icon || n.img ? 1 : 0) - (badgeTxt || ind ? 1 : 0)));
+    tt.style.webkitLineClamp = String(Math.max(2, (d === 1 ? 3 : 4) - (n.icon || imgSrc(n) ? 1 : 0) - (badgeTxt || ind ? 1 : 0)));
     meta.style.display = badgeTxt || ind ? '' : 'none';
     meta.children[0].style.display = badgeTxt ? '' : 'none';
     meta.children[0].textContent = badgeTxt;
@@ -1419,10 +1423,11 @@ function renderPanel() {
   $('tagSuggest').innerHTML = allTags().filter(t => tags.indexOf(t) < 0).map(t => '<option value="' + esc(t) + '">').join('');
   // odkazy a obrázek
   const urls = n.urls || [];
-  $('cntLinks').textContent = (urls.length + (n.img ? 1 : 0)) || '';
+  $('cntLinks').textContent = (urls.length + (imgSrc(n) ? 1 : 0)) || '';
   $('urlList').innerHTML = urls.map((u, i) => { let h = u; try { h = new URL(u).hostname.replace(/^www\./, ''); } catch (e) {} return '<span class="chip"><a class="chip" style="border:0;padding:0;background:none;height:auto" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer" title="' + esc(u) + '"><span>' + esc(h) + '</span></a><button type="button" data-udel="' + i + '" aria-label="Odebrat odkaz">' + ICO.x + '</button></span>'; }).join('');
-  $('imgBox').innerHTML = n.img ? '<div class="imgprev"><img src="' + n.img + '" alt="Obrázek bubliny"><button type="button" id="imgDel">Odebrat</button></div>' : '';
-  $('imgAdd').textContent = n.img ? 'Vyměnit obrázek' : 'Přidat obrázek';
+  $('imgBox').innerHTML = imgSrc(n) ? '<div class="imgprev"><img src="' + esc(imgSrc(n)) + '" alt="Obrázek bubliny" referrerpolicy="no-referrer"><button type="button" id="imgDel">Odebrat</button></div>' : '';
+  $('imgAdd').textContent = imgSrc(n) ? 'Vyměnit obrázek ze zařízení' : 'Přidat obrázek ze zařízení';
+  if (document.activeElement !== $('imgUrlNew')) $('imgUrlNew').value = '';
   // propojení
   const xl = (curMap().links || []).filter(l => l.a === n.id || l.b === n.id);
   $('cntX').textContent = xl.length || '';
@@ -1840,7 +1845,7 @@ function wrapLines(ctx, text, maxW) {
   if (cur) lines.push(cur);
   return lines;
 }
-function loadImg(src) { return new Promise(res => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; }); }
+function loadImg(src, cors) { return new Promise(res => { const im = new Image(); if (cors) { im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer'; } im.onload = () => res(im); im.onerror = () => res(null); im.src = src; }); }
 async function exportPNG() {
   const map = curMap(), g = build(map.nodes), ids = map.nodes.map(n => n.id).filter(id => !g.hidden.has(id));
   const b = bboxOf(ids, g), pad = 70, w = b.x1 - b.x0 + pad * 2, h = b.y1 - b.y0 + pad * 2 + 50;
@@ -1865,7 +1870,7 @@ async function exportPNG() {
     if (l.label) { ctx.font = '500 12px ' + FONT; const tw = ctx.measureText(l.label).width + 18; ctx.fillStyle = isDark() ? '#212127' : '#FFFFFF'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(xp.lx - tw / 2, xp.ly - 11, tw, 22, 11) : ctx.rect(xp.lx - tw / 2, xp.ly - 11, tw, 22); ctx.fill(); ctx.strokeStyle = xl; ctx.lineWidth = 1; ctx.stroke(); ctx.fillStyle = isDark() ? '#ECECF1' : '#2B2B33'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(l.label, xp.lx, xp.ly); }
   });
   const imgs = {};
-  await Promise.all(ids.filter(id => g.by[id].img).map(async id => { imgs[id] = await loadImg(g.by[id].img); }));
+  await Promise.all(ids.filter(id => imgSrc(g.by[id])).map(async id => { imgs[id] = await loadImg(imgSrc(g.by[id]), !g.by[id].img); }));
   ids.forEach(id => {
     const n = g.by[id], d = g.dep[id], size = nodeSize(n, d), r = size / 2, c = g.col[id], done = g.isDone(id);
     let bg = c, br = shade(c, 0.18), fg = inkFor(c);
@@ -1877,7 +1882,7 @@ async function exportPNG() {
     const fs = fitFont(n.text, (d === 0 ? 18 : d === 1 ? 15 : 13.5) * scale, weight, size, d === 1 ? 3 : 4);
     ctx.font = weight + ' ' + fs + 'px ' + FONT;
     const lines = wrapLines(ctx, n.text || 'Bez názvu', size - 26).slice(0, 4);
-    const icS = n.icon ? Math.round(size * 0.19) : 0, imS = n.img && imgs[id] ? Math.round(size * 0.34) : 0;
+    const icS = n.icon ? Math.round(size * 0.19) : 0, imS = imgSrc(n) && imgs[id] ? Math.round(size * 0.34) : 0;
     const totalH = (icS ? icS + 4 : 0) + (imS ? imS + 4 : 0) + lines.length * fs * 1.15;
     let y = n.y - totalH / 2;
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
@@ -2255,11 +2260,23 @@ $('urlNew').addEventListener('keydown', e => {
 });
 $('urlList').addEventListener('click', e => { const b = e.target.closest('[data-udel]'); if (!b) return; const n = nodeById(S.sel); if (!n) return; pushUndo(); n.urls.splice(+b.dataset.udel, 1); if (!n.urls.length) delete n.urls; renderWorld(); renderPanel(); save(); });
 $('imgAdd').addEventListener('click', () => $('imgFile').click());
+function setImageUrl(id, raw) {
+  let v = String(raw || '').trim(); const n = nodeById(id); if (!v || !n) return;
+  if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
+  try { const u = new URL(v); if (!/^https?:$/.test(u.protocol)) throw 0; v = u.href; } catch (err) { toast('Tohle nevypadá jako webová adresa'); return; }
+  const test = new Image(); test.referrerPolicy = 'no-referrer';
+  let done = false;
+  const fail = () => { if (done) return; done = true; toast('Z té adresy se obrázek nenačetl. Zkopírujte adresu přímo obrázku: pravým tlačítkem na obrázek → Kopírovat adresu obrázku.'); };
+  test.onload = () => { if (done) return; done = true; if (!test.naturalWidth) return fail(); const nn = nodeById(id); if (!nn) return; pushUndo(); nn.imgUrl = v; delete nn.img; renderAll(); save(); toast('Obrázek přidán'); };
+  test.onerror = fail; setTimeout(fail, 12000);
+  test.src = v;
+}
+$('imgUrlNew').addEventListener('keydown', e => { if (e.key !== 'Enter') return; e.preventDefault(); setImageUrl(S.sel, e.target.value); e.target.value = ''; });
 $('imgFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; const n = nodeById(S.sel); if (!f || !n) return;
-  try { const data = await readImage(f); pushUndo(); n.img = data; renderAll(); save(); } catch (err) { toast('Obrázek se nepodařilo načíst'); }
+  try { const data = await readImage(f); pushUndo(); n.img = data; delete n.imgUrl; renderAll(); save(); } catch (err) { toast('Obrázek se nepodařilo načíst'); }
 });
-$('imgBox').addEventListener('click', e => { if (e.target.id !== 'imgDel') return; const n = nodeById(S.sel); if (!n) return; pushUndo(); delete n.img; renderAll(); save(); });
+$('imgBox').addEventListener('click', e => { if (e.target.id !== 'imgDel') return; const n = nodeById(S.sel); if (!n) return; pushUndo(); delete n.img; delete n.imgUrl; renderAll(); save(); });
 $('xAdd').addEventListener('click', () => { if (S.sel) startLink(S.sel); });
 $('xList').addEventListener('click', e => { const b = e.target.closest('[data-xdel]'); if (!b) return; const id = b.closest('[data-xid]').dataset.xid; pushUndo(); curMap().links = curMap().links.filter(l => l.id !== id); renderAll(); save(); });
 $('xList').addEventListener('input', e => { const row = e.target.closest('[data-xid]'); if (!row) return; const l = curMap().links.find(x => x.id === row.dataset.xid); if (!l) return; pushUndo('xl:' + l.id); l.label = e.target.value.slice(0, 60); renderWorld(); save(); });
@@ -2803,6 +2820,8 @@ document.addEventListener('paste', e => {
   let c = clip, ct = clipText;
   if (!c) { try { const s = JSON.parse(localStorage.getItem(CLIPKEY) || 'null'); if (s) { c = s.clip; ct = s.text; } } catch (err) {} }
   if (c && (!text || text.trim() === (ct || '').trim())) { e.preventDefault(); pasteClip(c); return; }
+  const one = text.trim();
+  if (one && !one.includes('\n') && /^https?:\/\/\S+\.(png|jpe?g|gif|webp|avif|svg)(\?\S*)?$/i.test(one) && nodeById(S.sel)) { e.preventDefault(); setImageUrl(S.sel, one); return; }
   if (text.trim()) {
     e.preventDefault();
     if (text.includes('\n')) importOutline(text, 'under');
