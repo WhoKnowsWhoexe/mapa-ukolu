@@ -661,6 +661,7 @@ function mix(hex, to, k) {
 const shade = (c, k) => mix(c, '#3A3A4A', k);
 const tint = (c, k) => mix(c, '#FFFFFF', k);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const GRID = 22, snapGrid = v => Math.round(v / GRID) * GRID;
 const sizeOf = d => SIZE[Math.min(d, 2)];
 const nodeSize = (n, d) => (n && n.size) ? n.size : sizeOf(d);
 const uid = p => (p || 'n') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -1026,9 +1027,9 @@ function placeNew(ns, pid) {
     const x = p.x + dist * Math.cos(a), y = p.y + dist * 0.85 * Math.sin(a);
     let md = 1e9;
     ns.forEach(o => { if (o.id === pid) return; const d = Math.hypot(o.x - x, o.y - y); if (d < md) md = d; });
-    if (md > bestScore) { bestScore = md; best = { x: Math.round(x), y: Math.round(y) }; }
+    if (md > bestScore) { bestScore = md; best = { x: snapGrid(x), y: snapGrid(y) }; }
   }
-  return best || { x: p.x + dist, y: p.y };
+  return best || { x: snapGrid(p.x + dist), y: snapGrid(p.y) };
 }
 
 /* ================= Uklizení mapy (automatické rozložení) ================= */
@@ -1049,14 +1050,14 @@ function tidyTargets(map) {
       const need = levels[d].count * (levels[d].max + 34) / (2 * Math.PI);
       R[d] = Math.max(R[d - 1] + levels[d - 1].max / 2 + levels[d].max / 2 + (d === 1 ? 80 : 60), need);
     }
-    const cx = top.x, cy = top.y;
+    const cx = snapGrid(top.x), cy = snapGrid(top.y);
     pos[top.id] = { x: cx, y: cy };
     (function assign(id, a0, a1, d) {
       const ks = vk(id), tot = leaves(id);
       let a = a0;
       ks.forEach(k => {
         const w = leaves(k.id) / tot * (a1 - a0), mid = a + w / 2;
-        pos[k.id] = { x: Math.round(cx + R[d + 1] * Math.cos(mid) * 1.12), y: Math.round(cy + R[d + 1] * Math.sin(mid) * 0.92) };
+        pos[k.id] = { x: snapGrid(cx + R[d + 1] * Math.cos(mid) * 1.12), y: snapGrid(cy + R[d + 1] * Math.sin(mid) * 0.92) };
         assign(k.id, a, a + w, d + 1);
         a += w;
       });
@@ -1117,7 +1118,7 @@ function applyView() {
   const v = curMap().view; if (!v) return;
   world.style.transform = 'translate(' + v.x + 'px,' + v.y + 'px) scale(' + v.z + ')';
   viewport.style.backgroundSize = (22 * v.z) + 'px ' + (22 * v.z) + 'px';
-  viewport.style.backgroundPosition = v.x + 'px ' + v.y + 'px';
+  viewport.style.backgroundPosition = (v.x - 11 * v.z) + 'px ' + (v.y - 11 * v.z) + 'px'; // tečky leží přesně na mřížce 22 px
   $('zoomPct').textContent = Math.round(v.z * 100) + ' %';
   scheduleMini();
   saveViews();
@@ -2044,16 +2045,20 @@ viewport.addEventListener('pointermove', e => {
   }
   let sdx = dx / v.z, sdy = dy / v.z;
   S.guides = [];
-  if (drag.group.length === 1 && S.ui.snap && !e.altKey) {
-    const me = nodeById(drag.id), p0 = drag.orig[drag.id], nx = p0.x + sdx, ny = p0.y + sdy, th = 7 / v.z;
-    let bx = null, by = null;
-    curNodes().forEach(o => {
-      if (o.id === drag.id || G.hidden.has(o.id)) return;
-      if (Math.abs(o.x - nx) < th && (!bx || Math.abs(o.x - nx) < Math.abs(bx.x - nx))) bx = o;
-      if (Math.abs(o.y - ny) < th && (!by || Math.abs(o.y - ny) < Math.abs(by.y - ny))) by = o;
-    });
-    if (bx) { sdx = bx.x - p0.x; S.guides.push({ x1: bx.x, y1: Math.min(bx.y, ny) - 80, x2: bx.x, y2: Math.max(bx.y, ny) + 80 }); }
-    if (by) { sdy = by.y - p0.y; S.guides.push({ x1: Math.min(by.x, nx) - 80, y1: by.y, x2: Math.max(by.x, nx) + 80, y2: by.y }); }
+  if (S.ui.snap && !e.altKey) {
+    // středy bublin se přichytávají k tečkám na pozadí
+    const p0 = drag.orig[drag.id], nx = snapGrid(p0.x + sdx), ny = snapGrid(p0.y + sdy);
+    sdx = nx - p0.x; sdy = ny - p0.y;
+    if (drag.group.length === 1) {
+      let bx = null, by = null;
+      curNodes().forEach(o => {
+        if (o.id === drag.id || G.hidden.has(o.id)) return;
+        if (o.x === nx && (!bx || Math.abs(o.y - ny) < Math.abs(bx.y - ny))) bx = o;
+        if (o.y === ny && (!by || Math.abs(o.x - nx) < Math.abs(by.x - nx))) by = o;
+      });
+      if (bx) S.guides.push({ x1: bx.x, y1: Math.min(bx.y, ny) - 80, x2: bx.x, y2: Math.max(bx.y, ny) + 80 });
+      if (by) S.guides.push({ x1: Math.min(by.x, nx) - 80, y1: by.y, x2: Math.max(by.x, nx) + 80, y2: by.y });
+    }
   }
   drag.group.forEach(id => { const o = nodeById(id), p = drag.orig[id]; if (!o || !p) return; o.x = Math.round(p.x + sdx); o.y = Math.round(p.y + sdy); });
   const n = nodeById(drag.id);
@@ -2425,7 +2430,7 @@ function endInline(commit) {
 function createLooseAt(x, y) {
   endInline(true); pushUndo();
   const id = uid();
-  curNodes().push(N(id, null, '', 0, { x, y }));
+  curNodes().push(N(id, null, '', 0, { x: snapGrid(x), y: snapGrid(y) }));
   S.sel = id; S.multi = new Set();
   renderAll(); save(); startInline(id, true);
 }
@@ -2781,6 +2786,7 @@ document.addEventListener('keydown', e => {
   if (mod || e.altKey) return;
   const onCanvas = !ae || ae === document.body || ae.classList.contains('bubble');
   if (!onCanvas) return;
+  if (ae && ae.classList.contains('bubble') && ae.dataset.id && ae.dataset.id !== S.sel && !S.multi.size) { S.sel = ae.dataset.id; renderWorld(); }
   if ((e.key === 'Delete' || e.key === 'Backspace') && S.multi.size) { e.preventDefault(); removeMulti(); return; }
   if (e.key.indexOf('Arrow') === 0) { e.preventDefault(); navArrow(e.key); return; }
   if (!S.sel || !nodeById(S.sel)) return;
