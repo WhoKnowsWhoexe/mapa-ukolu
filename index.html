@@ -434,7 +434,7 @@ body.printing .viewport{flex:none;width:1060px;height:720px;margin:0;border:0}
       <div class="world" id="world">
         <svg class="lines" id="lines" aria-hidden="true"></svg>
         <div class="xlabels" id="xlabels" aria-hidden="true"></div>
-        <button type="button" class="plus" id="plus" aria-label="Přidat podúkol" title="Přidat podúkol (Tab)">+</button>
+        <button type="button" class="plus" id="plus" aria-label="Přidat podúkol" title="Přidat podúkol (Enter)">+</button>
       </div>
       <div class="lasso" id="lasso"></div>
       <div class="searchbox" id="searchbox">
@@ -462,7 +462,7 @@ body.printing .viewport{flex:none;width:1060px;height:720px;margin:0;border:0}
         <div><span>Výběr více bublin</span><span><kbd>Shift</kbd> + tažení plochy</span></div>
         <div><span>Přidat do výběru</span><span><kbd>Ctrl</kbd> + klik</span></div>
         <div><span>Zoom</span><span>kolečko myši</span></div>
-        <div><span>Podúkol / úkol vedle</span><span><kbd>Tab</kbd> / <kbd>Enter</kbd></span></div>
+        <div><span>Podúkol / úkol vedle</span><span><kbd>Enter</kbd> nebo <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Enter</kbd></span></div>
         <div><span>Pohyb mezi bublinami</span><span>šipky</span></div>
         <div><span>Smazat</span><span><kbd>Delete</kbd></span></div>
         <div><span>Přetažení bez přichytávání</span><span><kbd>Alt</kbd> + tažení</span></div>
@@ -2204,7 +2204,7 @@ $('sTags').addEventListener('click', e => {
 
 /* panel – jedna bublina */
 $('fText').addEventListener('input', e => setField('text', e.target.value));
-$('fText').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addSibling(false); } });
+$('fText').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (e.shiftKey) addSibling(false); else addUnder(S.sel, false); } });
 $('fNote').addEventListener('input', e => setField('note', e.target.value));
 $('fDone').addEventListener('change', toggleDone);
 $('fPrio').addEventListener('click', e => { const b = e.target.closest('[data-prio]'); if (!b) return; const n = nodeById(S.sel); if (!n) return; pushUndo(); const p = +b.dataset.prio; if (p) n.prio = p; else delete n.prio; renderAll(); save(); });
@@ -2457,8 +2457,8 @@ function openCtxNode(x, y, id) {
     { t: 'Upravit text', k: 'F2', fn: () => startInline(id) },
     { t: 'Otevřít podrobnosti', fn: () => selectNode(id, true) },
     { sep: 1 },
-    { t: 'Přidat podúkol', k: 'Tab', fn: () => addUnder(id, true) },
-    n.root ? null : { t: 'Přidat úkol vedle', k: 'Enter', fn: () => { S.sel = id; addSibling(true); } },
+    { t: 'Přidat podúkol', k: 'Enter', fn: () => addUnder(id, true) },
+    n.root ? null : { t: 'Přidat úkol vedle', k: 'Shift+Enter', fn: () => { S.sel = id; addSibling(true); } },
     { sep: 1 }, { sw: 1 }, { prio: 1 }, { sep: 1 },
     { t: done ? 'Označit jako nehotové' : 'Označit jako hotové', fn: () => { S.sel = id; toggleDone(); } },
     hasKids ? { t: n.collapsed ? 'Rozbalit větev' : 'Sbalit větev', fn: () => toggleCollapse(id) } : null,
@@ -2785,7 +2785,8 @@ document.addEventListener('keydown', e => {
   if (e.key.indexOf('Arrow') === 0) { e.preventDefault(); navArrow(e.key); return; }
   if (!S.sel || !nodeById(S.sel)) return;
   if (e.key === 'Tab') { e.preventDefault(); addUnder(S.sel, true); }
-  else if (e.key === 'Enter') { e.preventDefault(); addSibling(true); }
+  else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); addSibling(true); }
+  else if (e.key === 'Enter') { e.preventDefault(); addUnder(S.sel, true); }
   else if (e.key === 'F2') { e.preventDefault(); startInline(S.sel); }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeNode(S.sel); }
 });
