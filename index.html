@@ -106,6 +106,14 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .bubble .t{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;max-width:100%}
 .bubble .t.empty{font-style:italic;opacity:.6}
 .bubble .ic{line-height:1}
+.bubble.fill .img{position:absolute;inset:0;width:100%!important;height:100%!important;border:0;border-radius:50%;z-index:0;background:none}
+.bubble .imgov{display:none;position:absolute;inset:0;border-radius:50%;z-index:1;pointer-events:none}
+.bubble.fill .imgov{display:block}
+.bubble.fill>*:not(.img):not(.imgov){position:relative;z-index:2}
+.bubble.fill .prio{position:absolute}
+.bubble.fill.tone-dark .badge,.bubble.fill.tone-mid .badge{background:rgba(0,0,0,.32)}
+.bubble.fill.tone-light .badge{background:rgba(255,255,255,.6)}
+.bubble.fill.isdone .img{filter:grayscale(1) opacity(.55)}
 .bubble .img{border-radius:50%;object-fit:cover;border:2px solid rgba(255,255,255,.8);flex:none;background:rgba(255,255,255,.5);pointer-events:none;-webkit-user-drag:none}
 .bubble .meta{display:flex;align-items:center;gap:5px}
 .bubble .badge{font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:rgba(28,28,30,.08);color:inherit}
@@ -503,6 +511,7 @@ body.printing .viewport{flex:none;width:1060px;height:720px;margin:0;border:0}
           <input type="text" id="fText" autocomplete="off">
         </label>
         <label class="check"><input type="checkbox" id="fDone"><span id="fDoneLbl">Hotovo</span></label>
+        <label class="setrow" id="countRow" hidden><span>Zobrazovat počítadlo (např. 0/8)</span><span class="switch"><input type="checkbox" id="fCount"><span></span></span></label>
         <div class="group"><span class="lbl" id="prioLbl">Priorita</span>
           <div class="seg" id="fPrio" role="group" aria-labelledby="prioLbl"></div>
         </div>
@@ -524,6 +533,7 @@ body.printing .viewport{flex:none;width:1060px;height:720px;margin:0;border:0}
           <div class="secbody"><div class="chips" id="urlList"></div>
             <input type="url" class="inp" id="urlNew" placeholder="Vložit odkaz a Enter" aria-label="Nový odkaz">
             <div id="imgBox"></div>
+            <label class="setrow" id="fillRow" hidden><span>Obrázek jako pozadí bubliny</span><span class="switch"><input type="checkbox" id="fImgFill"><span></span></span></label>
             <input type="url" class="inp" id="imgUrlNew" placeholder="Vložit adresu obrázku z internetu a Enter" aria-label="Adresa obrázku z internetu">
             <button type="button" class="ghostbtn" id="imgAdd">Přidat obrázek</button>
             <input type="file" id="imgFile" accept="image/*" hidden></div>
@@ -655,7 +665,7 @@ const SIZE = [140, 104, 88];
 const PRIO = [null, { n: 'Nízká', c: '#7FB2E5' }, { n: 'Střední', c: '#F2B441' }, { n: 'Vysoká', c: '#EF6461' }];
 const EMOJI = ['⭐', '🔥', '💡', '📌', '📞', '✉️', '🛒', '💰', '🏠', '🎯', '⚠️', '❤️', '🔧', '🎉', '⏳', '❓'];
 const STORE = 'mapa-ukolu-v1', UIKEY = 'mapa-ukolu-ui', CLIPKEY = 'mapa-ukolu-clip', THEMEKEY = 'mapa-ukolu-theme';
-const APP_VERSION = '1.8';
+const APP_VERSION = '1.9';
 const FONT = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 function mix(hex, to, k) {
@@ -672,6 +682,41 @@ const nodeSize = (n, d) => (n && n.size) ? n.size : sizeOf(d);
 const uid = p => (p || 'n') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const imgSrc = n => n.img || n.imgUrl || '';
+/* Zjištění světlosti obrázku (střed, kde je text), aby písmo bylo vždy čitelné */
+const toneCache = new Map();
+function imgTone(src) {
+  if (toneCache.has(src)) return toneCache.get(src);
+  toneCache.set(src, 'pending');
+  const im = new Image();
+  if (!/^data:/.test(src)) { im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer'; }
+  const done = v => { toneCache.set(src, v); if (typeof scheduleWorld === 'function') scheduleWorld(); };
+  im.onload = () => {
+    try {
+      const S2 = 32, c = document.createElement('canvas'); c.width = c.height = S2;
+      const x = c.getContext('2d'), k = Math.max(S2 / im.width, S2 / im.height);
+      x.drawImage(im, (S2 - im.width * k) / 2, (S2 - im.height * k) / 2, im.width * k, im.height * k);
+      const d = x.getImageData(0, 0, S2, S2).data;
+      let sum = 0, sum2 = 0, cnt = 0;
+      for (let yy = 0; yy < S2; yy++) for (let xx = 0; xx < S2; xx++) {
+        const dx = xx - S2 / 2 + .5, dy = yy - S2 / 2 + .5; if (dx * dx + dy * dy > (S2 * 0.36) ** 2) continue;
+        const i = (yy * S2 + xx) * 4, L = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+        sum += L; sum2 += L * L; cnt++;
+      }
+      const m = sum / cnt, sd = Math.sqrt(Math.max(0, sum2 / cnt - m * m));
+      done(sd > 0.26 ? 'mid' : m > 0.6 ? 'light' : m < 0.45 ? 'dark' : 'mid');
+    } catch (e) { done('unknown'); }
+  };
+  im.onerror = () => done('unknown');
+  im.src = src;
+  return 'pending';
+}
+const TONE = {
+  light: { ink: '#1F1F27', ov: 'rgba(255,255,255,.30)', sh: '0 0 6px rgba(255,255,255,.9),0 0 2px rgba(255,255,255,.9)' },
+  dark: { ink: '#FFFFFF', ov: 'rgba(0,0,0,.22)', sh: '0 1px 4px rgba(0,0,0,.65)' },
+  mid: { ink: '#FFFFFF', ov: 'rgba(0,0,0,.40)', sh: '0 1px 4px rgba(0,0,0,.75)' },
+  unknown: { ink: '#FFFFFF', ov: 'rgba(0,0,0,.42)', sh: '0 1px 4px rgba(0,0,0,.75)' },
+  pending: { ink: '#FFFFFF', ov: 'rgba(0,0,0,.42)', sh: '0 1px 4px rgba(0,0,0,.75)' }
+};
 const isHex = c => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c);
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 function lum(hex) { const v = parseInt(hex.slice(1), 16), f = x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }; return 0.2126 * f(v >> 16 & 255) + 0.7152 * f(v >> 8 & 255) + 0.0722 * f(v & 255); }
@@ -730,6 +775,8 @@ function cleanNode(n) {
   if (isHex(n.color)) out.color = n.color;
   if (Number.isFinite(+n.size) && +n.size >= 50 && +n.size <= 300) out.size = Math.round(+n.size);
   if (n.collapsed) out.collapsed = true;
+  if (n.imgFill) out.imgFill = true;
+  if (n.hideCount) out.hideCount = true;
   if (typeof n.icon === 'string' && n.icon && n.icon.length <= 8) out.icon = n.icon;
   if ([1, 2, 3].indexOf(+n.prio) >= 0) out.prio = +n.prio;
   if (Array.isArray(n.tags)) { const t = n.tags.map(x => s(x).trim().slice(0, 30)).filter(Boolean); if (t.length) out.tags = Array.from(new Set(t)).slice(0, 20); }
@@ -1291,7 +1338,7 @@ function bubbleCss(n, g, flags) {
   const drag = S.dragId === n.id || (S.dragId && S.multi.has(n.id) && S.multi.has(S.dragId)), target = S.dropTarget === n.id, loose = isLooseTop(n, g);
   const ring = shade(c, 0.45), on = flags.on;
   const shadow = drag ? '0 14px 30px rgba(58,58,74,0.22)' : '0 2px 8px rgba(58,58,74,0.10)';
-  const extraLines = (n.icon ? 1 : 0) + (imgSrc(n) ? 1 : 0) + (flags.meta ? 1 : 0);
+  const extraLines = (n.icon ? 1 : 0) + (imgSrc(n) && !n.imgFill ? 1 : 0) + (flags.meta ? 1 : 0);
   const ml = (d === 1 ? 3 : 4) - Math.min(2, extraLines);
   let s = 'left:' + (n.x - size / 2) + 'px;top:' + (n.y - size / 2) + 'px;width:' + size + 'px;height:' + size + 'px;' +
     'z-index:' + (drag ? 50 : target ? 30 : on ? 20 : 10) + ';' + (drag ? 'cursor:grabbing;transform:scale(1.05);' : target ? 'transform:scale(1.12);' : '');
@@ -1313,7 +1360,7 @@ function ensureEl(id) {
     el.type = 'button'; el.className = 'bubble'; el.dataset.id = id;
     el._new = true;
     el.addEventListener('animationend', () => el.classList.remove('pop'));
-    el.innerHTML = '<span class="prio"></span><span class="ic"></span><img class="img" alt="" referrerpolicy="no-referrer" decoding="async" draggable="false"><svg class="chk" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg><span class="t"></span><span class="meta"><span class="badge"></span><span class="ind"></span></span>';
+    el.innerHTML = '<span class="prio"></span><span class="ic"></span><img class="img" alt="" referrerpolicy="no-referrer" decoding="async" draggable="false"><svg class="chk" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg><span class="t"></span><span class="meta"><span class="badge"></span><span class="ind"></span></span><span class="imgov"></span>';
     el.addEventListener('click', e => { if (e.detail === 0) selectNode(id, true); });
     world.appendChild(el); els.set(id, el);
   }
@@ -1362,27 +1409,36 @@ function renderWorld() {
     el._new = false;
     const d = g.dep[n.id], done = g.isDone(n.id), kids = g.kids[n.id] || [], hasKids = kids.length > 0;
     const cl = n.checklist || [], clDone = cl.filter(i => i.done).length;
-    const badgeTxt = hasKids && d > 0 ? g.cnt[n.id].done + '/' + g.cnt[n.id].total : (!hasKids && cl.length ? '✓ ' + clDone + '/' + cl.length : '');
-    const ind = (n.icon && imgSrc(n) ? '<span style="font-size:12px;opacity:1">' + esc(n.icon) + '</span>' : '') + (n.note ? ICO.note : '') + ((n.urls || []).length ? ICO.link : '') + ((n.tags || []).length ? ICO.tag : '');
+    const badgeTxt = n.hideCount ? '' : hasKids && d > 0 ? g.cnt[n.id].done + '/' + g.cnt[n.id].total : (!hasKids && cl.length ? '✓ ' + clDone + '/' + cl.length : '');
+    const ind = (n.icon && imgSrc(n) && !n.imgFill ? '<span style="font-size:12px;opacity:1">' + esc(n.icon) + '</span>' : '') + (n.note ? ICO.note : '') + ((n.urls || []).length ? ICO.link : '') + ((n.tags || []).length ? ICO.tag : '');
     const on = sel.has(n.id);
     el.style.cssText = bubbleCss(n, g, { on, meta: !!(badgeTxt || ind) });
     el.classList.toggle('dim', dimmed(n.id));
     el.setAttribute('aria-pressed', on ? 'true' : 'false');
     el.setAttribute('aria-label', (n.text || 'Bez názvu') + (done ? ', hotovo' : '') + (n.prio ? ', priorita ' + PRIO[n.prio].n.toLowerCase() : '') + (hasKids ? ', ' + g.cnt[n.id].done + ' z ' + g.cnt[n.id].total : '') + (n.collapsed ? ', sbaleno' : ''));
     el.title = (n.text || '') + ((n.tags || []).length ? '\n#' + n.tags.join(' #') : '') + (n.note ? '\n' + n.note.split('\n')[0].slice(0, 120) : '');
-    const [prio, ic, img, chk, tt, meta] = el.children;
+    const [prio, ic, img, chk, tt, meta, imgov] = el.children;
     prio.style.display = n.prio ? '' : 'none';
     if (n.prio) prio.style.background = PRIO[n.prio].c;
-    const both = !!(n.icon && imgSrc(n));
+    const both = !!(n.icon && imgSrc(n) && !n.imgFill);
     ic.style.display = n.icon && !both ? '' : 'none';
     if (n.icon && !both) { ic.textContent = n.icon; ic.style.fontSize = Math.round(nodeSize(n, d) * 0.19) + 'px'; }
-    const src = imgSrc(n);
-    if (src) { const s = Math.round(nodeSize(n, d) * (badgeTxt || ind || both ? 0.28 : 0.34)); img.style.cssText = 'display:block;width:' + s + 'px;height:' + s + 'px'; if (img.getAttribute('src') !== src) img.setAttribute('src', src); } else { img.style.display = 'none'; img.removeAttribute('src'); }
+    const src = imgSrc(n), fill = !!(src && n.imgFill);
+    el.classList.toggle('fill', fill); el.classList.toggle('isdone', fill && done && d > 0);
+    ['light', 'dark', 'mid', 'unknown', 'pending'].forEach(k => el.classList.remove('tone-' + k));
+    if (fill) {
+      const tone = done && d > 0 ? 'light' : imgTone(src), T = TONE[tone];
+      el.classList.add('tone-' + tone);
+      el.style.color = T.ink; el.style.textShadow = T.sh;
+      imgov.style.background = T.ov;
+      img.style.cssText = 'display:block';
+      if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+    } else if (src) { const s = Math.round(nodeSize(n, d) * (badgeTxt || ind || both ? 0.28 : 0.34)); img.style.cssText = 'display:block;width:' + s + 'px;height:' + s + 'px'; if (img.getAttribute('src') !== src) img.setAttribute('src', src); } else { img.style.display = 'none'; img.removeAttribute('src'); }
     chk.style.display = done && d > 0 ? '' : 'none';
     tt.textContent = n.text || 'Bez názvu';
     tt.className = 't' + (n.text ? '' : ' empty');
     tt.style.textDecoration = done && d > 0 ? 'line-through' : '';
-    tt.style.webkitLineClamp = String(Math.max(2, (d === 1 ? 3 : 4) - (n.icon || imgSrc(n) ? 1 : 0) - (badgeTxt || ind ? 1 : 0)));
+    tt.style.webkitLineClamp = String(Math.max(2, (d === 1 ? 3 : 4) - (n.icon || (src && !fill) ? 1 : 0) - (badgeTxt || ind ? 1 : 0)));
     meta.style.display = badgeTxt || ind ? '' : 'none';
     meta.children[0].style.display = badgeTxt ? '' : 'none';
     meta.children[0].textContent = badgeTxt;
@@ -1488,6 +1544,7 @@ function renderPanel() {
   $('fDone').checked = g.isDone(n.id);
   const hasKids = (g.kids[n.id] || []).length > 0;
   $('fDoneLbl').textContent = hasKids ? 'Hotovo (celá větev)' : 'Hotovo';
+  $('countRow').hidden = !((hasKids && !n.root) || (n.checklist || []).length); $('fCount').checked = !n.hideCount;
   $('fPrio').innerHTML = prioHtml(n.prio);
   $('fIcon').innerHTML = '<button type="button" class="none" data-icon="" aria-pressed="' + !n.icon + '">Žádná</button>' + EMOJI.map(e => '<button type="button" data-icon="' + e + '" aria-pressed="' + (n.icon === e) + '" aria-label="Ikona ' + e + '">' + e + '</button>').join('');
   setVal($('fNote'), n.note || '');
@@ -1509,6 +1566,7 @@ function renderPanel() {
   $('imgBox').innerHTML = imgSrc(n) ? '<div class="imgprev"><img src="' + esc(imgSrc(n)) + '" alt="Obrázek bubliny" referrerpolicy="no-referrer"><button type="button" id="imgDel">Odebrat</button></div>' : '';
   $('imgAdd').textContent = imgSrc(n) ? 'Vyměnit obrázek ze zařízení' : 'Přidat obrázek ze zařízení';
   if (document.activeElement !== $('imgUrlNew')) $('imgUrlNew').value = '';
+  $('fillRow').hidden = !imgSrc(n); $('fImgFill').checked = !!n.imgFill;
   // propojení
   const xl = (curMap().links || []).filter(l => l.a === n.id || l.b === n.id);
   $('cntX').textContent = xl.length || '';
@@ -1959,11 +2017,20 @@ async function exportPNG() {
     else if (d >= 2 && !g.own[id]) { bg = tint(c, 0.55); br = c; fg = inkFor(bg); }
     ctx.fillStyle = bg; ctx.strokeStyle = br; ctx.lineWidth = d === 0 ? 3 : 2.5;
     ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    const fillImg = n.imgFill && imgs[id];
+    if (fillImg) {
+      const im = imgs[id], k = Math.max(size / im.width, size / im.height), tone = done && d > 0 ? 'light' : (toneCache.get(imgSrc(n)) || 'unknown');
+      ctx.save(); ctx.beginPath(); ctx.arc(n.x, n.y, r - 1, 0, Math.PI * 2); ctx.clip();
+      if (done && d > 0) ctx.globalAlpha = .5;
+      ctx.drawImage(im, n.x - im.width * k / 2, n.y - im.height * k / 2, im.width * k, im.height * k);
+      ctx.globalAlpha = 1; ctx.fillStyle = TONE[tone].ov; ctx.fillRect(n.x - r, n.y - r, size, size); ctx.restore();
+      fg = TONE[tone].ink;
+    }
     const weight = d === 0 ? 700 : d === 1 ? 600 : 500, scale = clamp(size / sizeOf(d), 0.6, 2) * (FONTK[S.ui.font] || 1);
     const fs = fitFont(n.text, (d === 0 ? 18 : d === 1 ? 15 : 13.5) * scale, weight, size, d === 1 ? 3 : 4);
     ctx.font = weight + ' ' + fs + 'px ' + FONT;
     const lines = wrapLines(ctx, n.text || 'Bez názvu', size - 26).slice(0, 4);
-    const icS = n.icon ? Math.round(size * 0.19) : 0, imS = imgSrc(n) && imgs[id] ? Math.round(size * 0.34) : 0;
+    const icS = n.icon ? Math.round(size * 0.19) : 0, imS = imgSrc(n) && imgs[id] && !fillImg ? Math.round(size * 0.34) : 0;
     const totalH = (icS ? icS + 4 : 0) + (imS ? imS + 4 : 0) + lines.length * fs * 1.15;
     let y = n.y - totalH / 2;
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
@@ -2299,6 +2366,7 @@ $('fText').addEventListener('input', e => setField('text', e.target.value));
 $('fText').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (e.shiftKey) addSibling(false); else addUnder(S.sel, false); } });
 $('fNote').addEventListener('input', e => setField('note', e.target.value));
 $('fDone').addEventListener('change', toggleDone);
+$('fCount').addEventListener('change', e => { const n = nodeById(S.sel); if (!n) return; pushUndo(); if (e.target.checked) delete n.hideCount; else n.hideCount = true; renderAll(); save(); });
 $('fPrio').addEventListener('click', e => { const b = e.target.closest('[data-prio]'); if (!b) return; const n = nodeById(S.sel); if (!n) return; pushUndo(); const p = +b.dataset.prio; if (p) n.prio = p; else delete n.prio; renderAll(); save(); });
 $('fIcon').addEventListener('click', e => { const b = e.target.closest('[data-icon]'); if (!b) return; const n = nodeById(S.sel); if (!n) return; pushUndo(); if (b.dataset.icon) n.icon = b.dataset.icon; else delete n.icon; renderAll(); save(); });
 $('checkNew').addEventListener('keydown', e => {
@@ -2342,6 +2410,7 @@ $('urlNew').addEventListener('keydown', e => {
 });
 $('urlList').addEventListener('click', e => { const b = e.target.closest('[data-udel]'); if (!b) return; const n = nodeById(S.sel); if (!n) return; pushUndo(); n.urls.splice(+b.dataset.udel, 1); if (!n.urls.length) delete n.urls; renderWorld(); renderPanel(); save(); });
 $('imgAdd').addEventListener('click', () => $('imgFile').click());
+$('fImgFill').addEventListener('change', e => { const n = nodeById(S.sel); if (!n) return; pushUndo(); if (e.target.checked) n.imgFill = true; else delete n.imgFill; renderAll(); save(); });
 function setImageUrl(id, raw) {
   let v = String(raw || '').trim(); const n = nodeById(id); if (!v || !n) return;
   if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
@@ -2358,7 +2427,7 @@ $('imgFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; const n = nodeById(S.sel); if (!f || !n) return;
   try { const data = await readImage(f); pushUndo(); n.img = data; delete n.imgUrl; renderAll(); save(); } catch (err) { toast('Obrázek se nepodařilo načíst'); }
 });
-$('imgBox').addEventListener('click', e => { if (e.target.id !== 'imgDel') return; const n = nodeById(S.sel); if (!n) return; pushUndo(); delete n.img; delete n.imgUrl; renderAll(); save(); });
+$('imgBox').addEventListener('click', e => { if (e.target.id !== 'imgDel') return; const n = nodeById(S.sel); if (!n) return; pushUndo(); delete n.img; delete n.imgUrl; delete n.imgFill; renderAll(); save(); });
 $('xAdd').addEventListener('click', () => { if (S.sel) startLink(S.sel); });
 $('xList').addEventListener('click', e => { const b = e.target.closest('[data-xdel]'); if (!b) return; const id = b.closest('[data-xid]').dataset.xid; pushUndo(); curMap().links = curMap().links.filter(l => l.id !== id); renderAll(); save(); });
 $('xList').addEventListener('input', e => { const row = e.target.closest('[data-xid]'); if (!row) return; const l = curMap().links.find(x => x.id === row.dataset.xid); if (!l) return; pushUndo('xl:' + l.id); l.label = e.target.value.slice(0, 60); renderWorld(); save(); });
@@ -2566,6 +2635,8 @@ function openCtxNode(x, y, id) {
     { sep: 1 }, { sw: 1 }, { prio: 1 }, { sep: 1 },
     { t: done ? 'Označit jako nehotové' : 'Označit jako hotové', fn: () => { S.sel = id; toggleDone(); } },
     hasKids ? { t: n.collapsed ? 'Rozbalit větev' : 'Sbalit větev', fn: () => toggleCollapse(id) } : null,
+    (hasKids && !n.root) || (n.checklist || []).length ? { t: n.hideCount ? 'Zobrazit počítadlo' : 'Skrýt počítadlo', fn: () => { pushUndo(); if (n.hideCount) delete n.hideCount; else n.hideCount = true; renderAll(); save(); } } : null,
+    imgSrc(n) ? { t: n.imgFill ? 'Obrázek jako malá miniatura' : 'Obrázek jako pozadí bubliny', fn: () => { pushUndo(); if (n.imgFill) delete n.imgFill; else n.imgFill = true; renderAll(); save(); } } : null,
     { t: 'Zaměřit na tuto větev', fn: () => setFocus(id) },
     { t: 'Propojit s jinou bublinou', fn: () => startLink(id) },
     { sep: 1 },
