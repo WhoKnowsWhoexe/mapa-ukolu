@@ -534,6 +534,11 @@ body.printing .viewport{flex:none;width:1060px;height:720px;margin:0;border:0}
             <input type="url" class="inp" id="urlNew" placeholder="Vložit odkaz a Enter" aria-label="Nový odkaz">
             <div id="imgBox"></div>
             <label class="setrow" id="fillRow" hidden><span>Obrázek jako pozadí bubliny</span><span class="switch"><input type="checkbox" id="fImgFill"><span></span></span></label>
+            <div class="group" id="dimRow" hidden>
+              <label class="lbl" for="fDim" style="font-weight:500">Ztmavení obrázku</label>
+              <div class="sizerow"><input type="range" id="fDim" min="0" max="100" step="1" aria-describedby="fDimVal"><output id="fDimVal" for="fDim"></output></div>
+              <div class="swatches"><button type="button" class="auto" id="fDimAuto" aria-pressed="true">Ztmavení automaticky</button></div>
+            </div>
             <input type="url" class="inp" id="imgUrlNew" placeholder="Vložit adresu obrázku z internetu a Enter" aria-label="Adresa obrázku z internetu">
             <button type="button" class="ghostbtn" id="imgAdd">Přidat obrázek</button>
             <input type="file" id="imgFile" accept="image/*" hidden></div>
@@ -665,7 +670,7 @@ const SIZE = [140, 104, 88];
 const PRIO = [null, { n: 'Nízká', c: '#7FB2E5' }, { n: 'Střední', c: '#F2B441' }, { n: 'Vysoká', c: '#EF6461' }];
 const EMOJI = ['⭐', '🔥', '💡', '📌', '📞', '✉️', '🛒', '💰', '🏠', '🎯', '⚠️', '❤️', '🔧', '🎉', '⏳', '❓'];
 const STORE = 'mapa-ukolu-v1', UIKEY = 'mapa-ukolu-ui', CLIPKEY = 'mapa-ukolu-clip', THEMEKEY = 'mapa-ukolu-theme';
-const APP_VERSION = '1.9';
+const APP_VERSION = '2.0';
 const FONT = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 function mix(hex, to, k) {
@@ -689,7 +694,7 @@ function imgTone(src) {
   toneCache.set(src, 'pending');
   const im = new Image();
   if (!/^data:/.test(src)) { im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer'; }
-  const done = v => { toneCache.set(src, v); if (typeof scheduleWorld === 'function') scheduleWorld(); };
+  const done = v => { toneCache.set(src, v); if (typeof scheduleWorld === 'function') scheduleWorld(); setTimeout(() => { try { if (S.editOpen) renderPanel(); } catch (e) {} }, 30); };
   im.onload = () => {
     try {
       const S2 = 32, c = document.createElement('canvas'); c.width = c.height = S2;
@@ -703,20 +708,33 @@ function imgTone(src) {
         sum += L; sum2 += L * L; cnt++;
       }
       const m = sum / cnt, sd = Math.sqrt(Math.max(0, sum2 / cnt - m * m));
-      done(sd > 0.26 ? 'mid' : m > 0.6 ? 'light' : m < 0.45 ? 'dark' : 'mid');
+      done({ m, sd });
     } catch (e) { done('unknown'); }
   };
   im.onerror = () => done('unknown');
   im.src = src;
   return 'pending';
 }
-const TONE = {
-  light: { ink: '#1F1F27', ov: 'rgba(255,255,255,.30)', sh: '0 0 6px rgba(255,255,255,.9),0 0 2px rgba(255,255,255,.9)' },
-  dark: { ink: '#FFFFFF', ov: 'rgba(0,0,0,.22)', sh: '0 1px 4px rgba(0,0,0,.65)' },
-  mid: { ink: '#FFFFFF', ov: 'rgba(0,0,0,.40)', sh: '0 1px 4px rgba(0,0,0,.75)' },
-  unknown: { ink: '#FFFFFF', ov: 'rgba(0,0,0,.42)', sh: '0 1px 4px rgba(0,0,0,.75)' },
-  pending: { ink: '#FFFFFF', ov: 'rgba(0,0,0,.42)', sh: '0 1px 4px rgba(0,0,0,.75)' }
-};
+/* Automatické ztmavení: jen tolik, kolik je potřeba pro čitelnost (stín písma pomáhá) */
+function autoDim(info) {
+  if (!info || typeof info !== 'object') return 28;               // neznámý obrázek: střední bezpečné ztmavení
+  const { m, sd } = info;
+  if (m > 0.66 && sd < 0.22) return 0;                            // světlý klidný obrázek: tmavé písmo, nic neztmavovat
+  return Math.round(clamp((m - 0.28) * 55 + sd * 30, 6, 38));     // ostatní: bílé písmo, mírné ztmavení
+}
+function fillLook(n, done) {
+  const info = toneCache.get(imgSrc(n)), auto = n.imgDim == null;
+  const dim = done ? 0 : (auto ? autoDim(info) : n.imgDim), a = dim / 100;
+  const m = info && typeof info === 'object' ? info.m : 0.5;
+  const eff = m * (1 - a);                                         // světlost obrázku po ztmavení
+  const darkText = done || (auto ? (info && typeof info === 'object' && m > 0.66 && info.sd < 0.22) : eff > 0.6);
+  return {
+    dim, ov: 'rgba(0,0,0,' + a.toFixed(2) + ')',
+    ink: darkText ? '#1F1F27' : '#FFFFFF',
+    sh: darkText ? '0 0 6px rgba(255,255,255,.95),0 0 2px rgba(255,255,255,.95)' : '0 1px 3px rgba(0,0,0,.8),0 0 8px rgba(0,0,0,.45)',
+    tone: darkText ? 'light' : 'dark'
+  };
+}
 const isHex = c => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c);
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 function lum(hex) { const v = parseInt(hex.slice(1), 16), f = x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }; return 0.2126 * f(v >> 16 & 255) + 0.7152 * f(v >> 8 & 255) + 0.0722 * f(v & 255); }
@@ -777,6 +795,7 @@ function cleanNode(n) {
   if (n.collapsed) out.collapsed = true;
   if (n.imgFill) out.imgFill = true;
   if (n.hideCount) out.hideCount = true;
+  if (Number.isFinite(+n.imgDim) && n.imgDim !== null && n.imgDim !== '') out.imgDim = clamp(Math.round(+n.imgDim), 0, 100);
   if (typeof n.icon === 'string' && n.icon && n.icon.length <= 8) out.icon = n.icon;
   if ([1, 2, 3].indexOf(+n.prio) >= 0) out.prio = +n.prio;
   if (Array.isArray(n.tags)) { const t = n.tags.map(x => s(x).trim().slice(0, 30)).filter(Boolean); if (t.length) out.tags = Array.from(new Set(t)).slice(0, 20); }
@@ -1427,8 +1446,9 @@ function renderWorld() {
     el.classList.toggle('fill', fill); el.classList.toggle('isdone', fill && done && d > 0);
     ['light', 'dark', 'mid', 'unknown', 'pending'].forEach(k => el.classList.remove('tone-' + k));
     if (fill) {
-      const tone = done && d > 0 ? 'light' : imgTone(src), T = TONE[tone];
-      el.classList.add('tone-' + tone);
+      imgTone(src);
+      const T = fillLook(n, done && d > 0);
+      el.classList.add('tone-' + T.tone);
       el.style.color = T.ink; el.style.textShadow = T.sh;
       imgov.style.background = T.ov;
       img.style.cssText = 'display:block';
@@ -1567,6 +1587,8 @@ function renderPanel() {
   $('imgAdd').textContent = imgSrc(n) ? 'Vyměnit obrázek ze zařízení' : 'Přidat obrázek ze zařízení';
   if (document.activeElement !== $('imgUrlNew')) $('imgUrlNew').value = '';
   $('fillRow').hidden = !imgSrc(n); $('fImgFill').checked = !!n.imgFill;
+  $('dimRow').hidden = !(imgSrc(n) && n.imgFill);
+  if (imgSrc(n) && n.imgFill) { const L = fillLook(n, false); setVal($('fDim'), String(L.dim)); $('fDimVal').textContent = L.dim + (n.imgDim == null ? ' (auto)' : ''); $('fDimAuto').setAttribute('aria-pressed', n.imgDim == null ? 'true' : 'false'); }
   // propojení
   const xl = (curMap().links || []).filter(l => l.a === n.id || l.b === n.id);
   $('cntX').textContent = xl.length || '';
@@ -2019,12 +2041,12 @@ async function exportPNG() {
     ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     const fillImg = n.imgFill && imgs[id];
     if (fillImg) {
-      const im = imgs[id], k = Math.max(size / im.width, size / im.height), tone = done && d > 0 ? 'light' : (toneCache.get(imgSrc(n)) || 'unknown');
+      const im = imgs[id], k = Math.max(size / im.width, size / im.height), T = fillLook(n, done && d > 0);
       ctx.save(); ctx.beginPath(); ctx.arc(n.x, n.y, r - 1, 0, Math.PI * 2); ctx.clip();
       if (done && d > 0) ctx.globalAlpha = .5;
       ctx.drawImage(im, n.x - im.width * k / 2, n.y - im.height * k / 2, im.width * k, im.height * k);
-      ctx.globalAlpha = 1; ctx.fillStyle = TONE[tone].ov; ctx.fillRect(n.x - r, n.y - r, size, size); ctx.restore();
-      fg = TONE[tone].ink;
+      ctx.globalAlpha = 1; ctx.fillStyle = T.ov; ctx.fillRect(n.x - r, n.y - r, size, size); ctx.restore();
+      fg = T.ink;
     }
     const weight = d === 0 ? 700 : d === 1 ? 600 : 500, scale = clamp(size / sizeOf(d), 0.6, 2) * (FONTK[S.ui.font] || 1);
     const fs = fitFont(n.text, (d === 0 ? 18 : d === 1 ? 15 : 13.5) * scale, weight, size, d === 1 ? 3 : 4);
@@ -2410,6 +2432,13 @@ $('urlNew').addEventListener('keydown', e => {
 });
 $('urlList').addEventListener('click', e => { const b = e.target.closest('[data-udel]'); if (!b) return; const n = nodeById(S.sel); if (!n) return; pushUndo(); n.urls.splice(+b.dataset.udel, 1); if (!n.urls.length) delete n.urls; renderWorld(); renderPanel(); save(); });
 $('imgAdd').addEventListener('click', () => $('imgFile').click());
+$('fDim').addEventListener('input', e => {
+  const n = nodeById(S.sel); if (!n) return;
+  pushUndo('dim:' + n.id); n.imgDim = +e.target.value;
+  $('fDimVal').textContent = n.imgDim; $('fDimAuto').setAttribute('aria-pressed', 'false');
+  renderWorld(); save();
+});
+$('fDimAuto').addEventListener('click', () => { const n = nodeById(S.sel); if (!n || n.imgDim == null) return; pushUndo(); delete n.imgDim; renderAll(); save(); });
 $('fImgFill').addEventListener('change', e => { const n = nodeById(S.sel); if (!n) return; pushUndo(); if (e.target.checked) n.imgFill = true; else delete n.imgFill; renderAll(); save(); });
 function setImageUrl(id, raw) {
   let v = String(raw || '').trim(); const n = nodeById(id); if (!v || !n) return;
