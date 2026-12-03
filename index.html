@@ -128,6 +128,7 @@ header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-betw
 .ctog:hover{color:var(--text);border-color:var(--text)}
 .xlabels{position:absolute;left:0;top:0;pointer-events:none}
 .xlabel{position:absolute;transform:translate(-50%,-50%);font-size:12px;font-weight:500;padding:3px 9px;border-radius:99px;background:var(--surface);border:1px dashed var(--xlink);color:var(--text);white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis}
+.ver{position:absolute;left:12px;bottom:10px;font-size:11.5px;color:var(--faint);opacity:.75;pointer-events:none;z-index:5;font-variant-numeric:tabular-nums}
 .lasso{position:absolute;border:1.5px dashed var(--muted);background:rgba(160,206,217,.15);border-radius:6px;pointer-events:none;display:none;z-index:65}
 
 .toolbar{position:absolute;right:12px;bottom:12px;display:flex;align-items:center;gap:2px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:4px;box-shadow:0 2px 6px var(--shadow);z-index:66}
@@ -438,6 +439,7 @@ body.printing .viewport{flex:none;width:1060px;height:720px;margin:0;border:0}
         <button type="button" class="plus" id="plus" aria-label="Přidat podúkol" title="Přidat podúkol (Enter)">+</button>
       </div>
       <div class="lasso" id="lasso"></div>
+      <div class="ver" id="appVer" title="Verze aplikace"></div>
       <div class="searchbox" id="searchbox">
         <div class="sline">
           <svg class="i" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="margin-left:6px;color:var(--muted)"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -653,6 +655,7 @@ const SIZE = [140, 104, 88];
 const PRIO = [null, { n: 'Nízká', c: '#7FB2E5' }, { n: 'Střední', c: '#F2B441' }, { n: 'Vysoká', c: '#EF6461' }];
 const EMOJI = ['⭐', '🔥', '💡', '📌', '📞', '✉️', '🛒', '💰', '🏠', '🎯', '⚠️', '❤️', '🔧', '🎉', '⏳', '❓'];
 const STORE = 'mapa-ukolu-v1', UIKEY = 'mapa-ukolu-ui', CLIPKEY = 'mapa-ukolu-clip', THEMEKEY = 'mapa-ukolu-theme';
+const APP_VERSION = '1.8';
 const FONT = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 function mix(hex, to, k) {
@@ -2913,6 +2916,7 @@ document.addEventListener('paste', e => {
 window.addEventListener('resize', () => scheduleMini());
 document.querySelectorAll('.body,.viewport,.app').forEach(el => el.addEventListener('scroll', () => { el.scrollLeft = 0; el.scrollTop = 0; }));
 /* ================= Start ================= */
+$('appVer').textContent = 'verze ' + APP_VERSION;
 load();
 S.sel = build(curNodes()).root.id;
 requestAnimationFrame(() => { ensureView(); renderAll(); initBackup(); cloudInit(); });
